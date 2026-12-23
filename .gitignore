@@ -1,0 +1,25 @@
+# Credenziali e configurazione locale clasp
+.clasp.json
+.clasprc.json
+
+# Variabili d'ambiente, segreti locali e file di debug
+.env
+.env.*
+*.local.json
+debug_*.json
+
+# Dati personali esportati (file binari FIT e CSV)
+*.fit
+*.FIT
+*.csv
+*.CSV
+
+# Dipendenze Node.js
+node_modules/
+
+# Log e file di sistema / editor
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

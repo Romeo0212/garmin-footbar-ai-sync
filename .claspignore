@@ -1,0 +1,17 @@
+﻿node_modules/**
+.git/**
+docs/**
+tests/**
+*.md
+LICENSE
+*.test.js
+verify.js
+.clasp.json
+.clasp.json.example
+.clasprc.json
+.gitignore
+.env
+.env.*
+*.fit
+*.csv
+*.log
