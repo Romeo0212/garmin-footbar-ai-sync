@@ -31,15 +31,23 @@ const DIARIO_EXTRA_CATEGORIES = ['Altro sport', 'Sonno / Stress', 'Fastidio', 'P
  */
 function onOpen() {
   const ui = SpreadsheetApp.getUi();
+  const soccerEnabled = isSoccerEnabled_();
+  const footbarEnabled = isFootbarEnabled_();
 
   const setupMenu = ui
     .createMenu('Setup & Connessioni')
     .addItem('1. Inizializza Script Properties (solo default)', 'menuInitConfig')
     .addItem('2. Verifica / Crea schede e cartella Drive', 'menuPrepareStorage')
     .addSeparator()
-    .addItem('3. Verifica chiave Garmin Personal API', 'menuTestGarminAuth')
-    .addItem('4. Autorizza Footbar (OAuth 2.0)', 'menuAuthorizeFootbar')
-    .addItem('Inserisci codice OAuth Footbar (manuale)', 'menuCompleteFootbarManual')
+    .addItem('3. Verifica chiave Garmin Personal API', 'menuTestGarminAuth');
+
+  if (footbarEnabled) {
+    setupMenu
+      .addItem('4. Autorizza Footbar (OAuth 2.0)', 'menuAuthorizeFootbar')
+      .addItem('Inserisci codice OAuth Footbar (manuale)', 'menuCompleteFootbarManual');
+  }
+
+  setupMenu
     .addSeparator()
     .addItem('Stato configurazione & link telefono', 'menuShowStatus');
 
@@ -48,15 +56,28 @@ function onOpen() {
     .addItem('Rigenera Riepilogo & Doc AI', 'menuRebuildOutputs')
     .addSeparator()
     .addItem('Ispeziona JSON attivita Garmin', 'menuDebugGarminActivity')
-    .addItem('Elenca ultime attivita Garmin (classificazione)', 'menuDebugListGarmin')
-    .addSeparator()
-    .addItem('Ispeziona JSON sessione Footbar', 'menuDebugFootbarSession')
-    .addItem('Elenca ultime sessioni Footbar (1 chiamata)', 'menuDebugListFootbar');
+    .addItem('Elenca ultime attivita Garmin (classificazione)', 'menuDebugListGarmin');
 
-  ui.createMenu('Sync Allenamenti')
-    .addItem('Avvia Sync Manuale (Garmin + Footbar)', 'menuRunFullSync')
-    .addItem('Solo Garmin (Corsa + Calcio)', 'menuRunGarminSync')
-    .addItem('Solo Footbar (Calcio)', 'menuRunFootbarSync')
+  if (footbarEnabled) {
+    debugMenu
+      .addSeparator()
+      .addItem('Ispeziona JSON sessione Footbar', 'menuDebugFootbarSession')
+      .addItem('Elenca ultime sessioni Footbar (1 chiamata)', 'menuDebugListFootbar');
+  }
+
+  const rootMenu = ui.createMenu('Sync Allenamenti');
+  if (footbarEnabled) {
+    rootMenu
+      .addItem('Avvia Sync Manuale (Garmin + Footbar)', 'menuRunFullSync')
+      .addItem('Solo Garmin (Corsa + Calcio)', 'menuRunGarminSync')
+      .addItem('Solo Footbar (Calcio)', 'menuRunFootbarSync');
+  } else if (soccerEnabled) {
+    rootMenu.addItem('Avvia Sync Garmin (Corsa + Calcio)', 'menuRunGarminSync');
+  } else {
+    rootMenu.addItem('Avvia Sync Garmin (Corsa)', 'menuRunGarminSync');
+  }
+
+  rootMenu
     .addSeparator()
     .addSubMenu(setupMenu)
     .addSubMenu(debugMenu)
@@ -106,12 +127,16 @@ function menuPrepareStorage() {
   try {
     const sheets = ensureAllSheets();
     const folder = getOrCreateDriveCsvFolder();
+    const sheetNames = sheets.calcio
+      ? 'Corsa, Parziali_Corsa, Calcio, Diario_Extra'
+      : 'Corsa, Parziali_Corsa, Diario_Extra';
     ui.alert(
       'Struttura pronta',
       'Foglio: ' +
         sheets.ss.getName() +
-        '\nSchede verificate: Corsa, Parziali_Corsa, Calcio, Diario_Extra\n' +
-        'Cartella Drive CSV: ' +
+        '\nSchede verificate: ' +
+        sheetNames +
+        '\nCartella Drive CSV: ' +
         folder.getName() +
         '\nURL cartella: ' +
         folder.getUrl(),
@@ -215,6 +240,8 @@ function extractCodeFromInput_(input) {
 function menuShowStatus() {
   const ui = SpreadsheetApp.getUi();
   const st = getSetupStatus();
+  const soccerEnabled = st.soccerEnabled !== false;
+  const footbarEnabled = Boolean(st.footbarEnabled);
   let countsText = '';
   try {
     const c = getSheetRowCounts();
@@ -223,20 +250,34 @@ function menuShowStatus() {
       c.corsa +
       ' | Parziali_Corsa: ' +
       c.parzialiCorsa +
-      ' | Calcio: ' +
-      c.calcio +
+      (soccerEnabled ? ' | Calcio: ' + c.calcio : '') +
       ' | Diario_Extra: ' +
       c.diarioExtra;
   } catch (e) {
     countsText = '\nImpossibile leggere conteggio righe: ' + e.message;
   }
 
-  const fbQuota = getFootbarWeeklyCallStats();
+  const fbQuota = footbarEnabled ? getFootbarWeeklyCallStats() : null;
   const garminExp = getGarminKeyExpiryStats();
   const webAppUrl = getCanonicalWebAppUrl_();
   const bookmarkHint = webAppUrl
     ? '\n\nLink Web App pulito (accesso "Solo io", senza ?token=):\n' + webAppUrl
     : '\n\nLink Web App: completa il deploy Web App e imposta WEBAPP_URL nelle Script Properties.';
+
+  const soccerStatusLines = soccerEnabled
+    ? '\nKeyword Calcio Garmin: ' + st.garmin.soccerKeywords.join(', ')
+    : '\nModulo Calcio: DISABILITATO (ENABLE_SOCCER=false)';
+  const footbarStatusLine = footbarEnabled
+    ? '\nFootbar: client=' +
+      (st.footbar.clientConfigured ? 'OK' : 'MANCANTE') +
+      ', OAuth=' +
+      (st.footbar.authorized ? 'OK' : 'DA AUTORIZZARE') +
+      ' (' +
+      fbQuota.count +
+      '/' +
+      fbQuota.limit +
+      ' chiamate ultimi 7 gg)'
+    : '\nFootbar: DISABILITATO (solo Garmin)';
 
   ui.alert(
     'Stato Configurazione',
@@ -246,8 +287,7 @@ function menuShowStatus() {
       (getProp(PROP_KEYS.LAST_SYNC_AT) || 'Mai eseguito') +
       '\nBatch Garmin: ' +
       st.garminBatchLimit +
-      ' | Batch Footbar: ' +
-      st.footbarBatchLimit +
+      (footbarEnabled ? ' | Batch Footbar: ' + st.footbarBatchLimit : '') +
       '\nCampionamento CSV: ogni ' +
       st.csvSampleSeconds +
       's' +
@@ -258,17 +298,8 @@ function menuShowStatus() {
       '/' +
       garminExp.validityDays +
       ' gg rimanenti)' +
-      '\nKeyword Calcio Garmin: ' +
-      st.garmin.soccerKeywords.join(', ') +
-      '\nFootbar: client=' +
-      (st.footbar.clientConfigured ? 'OK' : 'MANCANTE') +
-      ', OAuth=' +
-      (st.footbar.authorized ? 'OK' : 'DA AUTORIZZARE') +
-      ' (' +
-      fbQuota.count +
-      '/' +
-      fbQuota.limit +
-      ' chiamate ultimi 7 gg)' +
+      soccerStatusLines +
+      footbarStatusLine +
       '\nCartella Drive CSV: ' +
       (st.driveCsvFolderConfigured ? 'OK' : 'VERRA CREATA AL PRIMO SYNC') +
       '\nDoc AI (Storico_Allenamenti_AI): ' +
@@ -739,6 +770,7 @@ function deduplicateWeeklySoccerSessions_(weekCalcioRows, indoorKeywordsOptional
   const garminRecs = [];
   let footbarDistM = 0;
   let footbarHsrPlusM = 0;
+  let garminDistM = 0;
 
   const rows = Array.isArray(weekCalcioRows) ? weekCalcioRows : [];
   for (let i = 0; i < rows.length; i++) {
@@ -763,6 +795,7 @@ function deduplicateWeeklySoccerSessions_(weekCalcioRows, indoorKeywordsOptional
       footbarHsrPlusM += rec.hsrM;
     } else {
       garminRecs.push(rec);
+      garminDistM += rec.distM;
     }
   }
 
@@ -837,6 +870,7 @@ function deduplicateWeeklySoccerSessions_(weekCalcioRows, indoorKeywordsOptional
     outdoorCount: outdoorCount,
     indoorCount: indoorCount,
     totalDistKm: roundNumber(unifiedDistM / 1000, 2),
+    garminDistKm: roundNumber(garminDistM / 1000, 2),
     totalHsrPlusM: roundNumber(unifiedHsrM, 0),
     hasFootbarSessions: footbarRecs.length > 0,
     footbarDistKm: roundNumber(footbarDistM / 1000, 2),
@@ -959,6 +993,8 @@ function getCanonicalWebAppUrl_() {
 function buildDashboardPayload_() {
   const sheets = ensureAllSheets();
   const setup = getSetupStatus();
+  const soccerEnabled = isSoccerEnabled_();
+  const footbarEnabled = isFootbarEnabled_();
 
   const corsaRows =
     sheets.corsa.getLastRow() > 1
@@ -967,7 +1003,7 @@ function buildDashboardPayload_() {
           .getValues()
       : [];
   const calcioRows =
-    sheets.calcio.getLastRow() > 1
+    soccerEnabled && sheets.calcio && sheets.calcio.getLastRow() > 1
       ? sheets.calcio
           .getRange(2, 1, sheets.calcio.getLastRow() - 1, APP_CONFIG.HEADERS.CALCIO.length)
           .getValues()
@@ -1016,6 +1052,10 @@ function buildDashboardPayload_() {
     lastSyncAt: lastSyncAt || 'Mai eseguito',
     historyStartDate: historyStartDate,
     indoorSoccerLabel: getIndoorSoccerLabel(),
+    modes: {
+      soccerEnabled: soccerEnabled,
+      footbarEnabled: footbarEnabled
+    },
     countdown: computeRaceCountdown_(),
     week: computeCurrentWeekSummary(corsaRows, calcioRows),
     recentActivities: recentActivities,
@@ -1025,7 +1065,7 @@ function buildDashboardPayload_() {
       todayIso: formatLocalDate(new Date())
     },
     maintenance: {
-      footbarCalls: getFootbarWeeklyCallStats(),
+      footbarCalls: footbarEnabled ? getFootbarWeeklyCallStats() : null,
       garminKey: getGarminKeyExpiryStats()
     },
     setup: setup,
@@ -1069,6 +1109,7 @@ function saveActivityFeedback(payload) {
     const docRes = updateAiMirrorDoc(sheets, precomputedRiepilogo);
 
     // Ricarica le ultime 5 attivita aggiornate per sincronizzare la UI senza ricaricare la pagina
+    const soccerEnabled = isSoccerEnabled_();
     const corsaRows =
       sheets.corsa.getLastRow() > 1
         ? sheets.corsa
@@ -1076,7 +1117,7 @@ function saveActivityFeedback(payload) {
             .getValues()
         : [];
     const calcioRows =
-      sheets.calcio.getLastRow() > 1
+      soccerEnabled && sheets.calcio && sheets.calcio.getLastRow() > 1
         ? sheets.calcio
             .getRange(2, 1, sheets.calcio.getLastRow() - 1, APP_CONFIG.HEADERS.CALCIO.length)
             .getValues()
@@ -1750,10 +1791,14 @@ function sessionDeltaPillHtml_(diffSessions) {
  * e calcio deduplicato (±90 min Garmin/Footbar, separando Campo grande e Indoor/Ridotto).
  * @param {Object} week
  * @param {string=} indoorLabelOptional
+ * @param {{soccerEnabled?: boolean, footbarEnabled?: boolean}=} modeOpts
  * @return {string}
  */
-function renderCurrentWeekCardHtml_(week, indoorLabelOptional) {
+function renderCurrentWeekCardHtml_(week, indoorLabelOptional, modeOpts) {
   const w = week || {};
+  const opts = modeOpts || {};
+  const soccerEnabled = opts.soccerEnabled !== undefined ? Boolean(opts.soccerEnabled) : true;
+  const footbarEnabled = opts.footbarEnabled !== undefined ? Boolean(opts.footbarEnabled) : true;
   const indoorLabel = indoorLabelOptional || getIndoorSoccerLabel();
   const rCur = (w.runs && w.runs.current) || { count: 0, km: 0 };
   const rPrev = (w.runs && w.runs.previous) || { count: 0, km: 0 };
@@ -1778,16 +1823,24 @@ function renderCurrentWeekCardHtml_(week, indoorLabelOptional) {
   const prevWeekShort = w.prevWeekShort || shortIsoWeek_(w.prevWeekKey || '');
 
   const curDistKm =
-    typeof sCur.totalDistKm === 'number' ? sCur.totalDistKm : Number(sCur.footbarDistKm) || 0;
+    !footbarEnabled && typeof sCur.garminDistKm === 'number'
+      ? sCur.garminDistKm
+      : typeof sCur.totalDistKm === 'number'
+        ? sCur.totalDistKm
+        : Number(sCur.footbarDistKm) || 0;
   const curHsrM =
     typeof sCur.totalHsrPlusM === 'number' ? sCur.totalHsrPlusM : Number(sCur.footbarHsrPlusM) || 0;
-  const curShowHsr = Boolean(sCur.hasFootbarSessions || curHsrM > 0);
+  const curShowHsr = footbarEnabled && Boolean(sCur.hasFootbarSessions || curHsrM > 0);
 
   const prevDistKm =
-    typeof sPrev.totalDistKm === 'number' ? sPrev.totalDistKm : Number(sPrev.footbarDistKm) || 0;
+    !footbarEnabled && typeof sPrev.garminDistKm === 'number'
+      ? sPrev.garminDistKm
+      : typeof sPrev.totalDistKm === 'number'
+        ? sPrev.totalDistKm
+        : Number(sPrev.footbarDistKm) || 0;
   const prevHsrM =
     typeof sPrev.totalHsrPlusM === 'number' ? sPrev.totalHsrPlusM : Number(sPrev.footbarHsrPlusM) || 0;
-  const prevShowHsr = Boolean(sPrev.hasFootbarSessions || prevHsrM > 0);
+  const prevShowHsr = footbarEnabled && Boolean(sPrev.hasFootbarSessions || prevHsrM > 0);
 
   const curSoccerDistLine =
     'Distanza: <strong>' +
@@ -1804,6 +1857,31 @@ function renderCurrentWeekCardHtml_(week, indoorLabelOptional) {
   } else {
     prevSoccerLine = 'Prec.: nessuna seduta';
   }
+
+  const soccerBlockHtml = soccerEnabled
+    ? '<div class="week-block">' +
+      '<div class="week-head"><span class="week-title">Calcio</span>' +
+      sessionDeltaPillHtml_(w.soccer ? w.soccer.diffTotal : 0) +
+      '</div>' +
+      '<div class="week-main week-main-soccer">' +
+      '<span class="count-pill">' +
+      (sCur.outdoorCount || 0) +
+      '</span><span class="count-label">Campo grande</span>' +
+      '<span class="week-main-sub">&middot;</span>' +
+      '<span class="count-pill">' +
+      (sCur.indoorCount || 0) +
+      '</span><span class="count-label">' +
+      escapeHtml_(indoorLabel) +
+      '</span>' +
+      '</div>' +
+      '<div class="week-meta">' +
+      curSoccerDistLine +
+      '</div>' +
+      '<div class="week-meta-prev">' +
+      prevSoccerLine +
+      '</div>' +
+      '</div>'
+    : '';
 
   return (
     '<div class="card card-week">' +
@@ -1829,28 +1907,7 @@ function renderCurrentWeekCardHtml_(week, indoorLabelOptional) {
     (rPrev.count === 1 ? ' uscita' : ' uscite') +
     ')</div>' +
     '</div>' +
-    '<div class="week-block">' +
-    '<div class="week-head"><span class="week-title">Calcio</span>' +
-    sessionDeltaPillHtml_(w.soccer ? w.soccer.diffTotal : 0) +
-    '</div>' +
-    '<div class="week-main week-main-soccer">' +
-    '<span class="count-pill">' +
-    (sCur.outdoorCount || 0) +
-    '</span><span class="count-label">Campo grande</span>' +
-    '<span class="week-main-sub">&middot;</span>' +
-    '<span class="count-pill">' +
-    (sCur.indoorCount || 0) +
-    '</span><span class="count-label">' +
-    escapeHtml_(indoorLabel) +
-    '</span>' +
-    '</div>' +
-    '<div class="week-meta">' +
-    curSoccerDistLine +
-    '</div>' +
-    '<div class="week-meta-prev">' +
-    prevSoccerLine +
-    '</div>' +
-    '</div>' +
+    soccerBlockHtml +
     '</div>'
   );
 }
@@ -1859,9 +1916,12 @@ function renderCurrentWeekCardHtml_(week, indoorLabelOptional) {
  * Renderizza il footer discreto con le spie di manutenzione (Limite Footbar 7 gg + Scadenza Garmin Key 365 gg).
  * Ogni spia usa flex con pallino `flex-shrink: 0` e un singolo `<span>` testo per evitare a-capo dopo il pallino su 360px.
  * @param {Object} maintenance
+ * @param {{footbarEnabled?: boolean}=} modeOpts
  * @return {string}
  */
-function renderMaintenanceFooterHtml_(maintenance) {
+function renderMaintenanceFooterHtml_(maintenance, modeOpts) {
+  const opts = modeOpts || {};
+  const footbarEnabled = opts.footbarEnabled !== undefined ? Boolean(opts.footbarEnabled) : true;
   const fb = (maintenance && maintenance.footbarCalls) || { count: 0, limit: 100, level: 'ok' };
   const gk = (maintenance && maintenance.garminKey) || {
     createdAt: '',
@@ -1878,20 +1938,24 @@ function renderMaintenanceFooterHtml_(maintenance) {
   const gkDateIt = gk.createdAt ? formatItalianDate_(gk.createdAt) : '';
   const gkWarnNote = gk.daysRemaining < 30 ? ' · Rinnova presto' : '';
 
+  const footbarItemHtml = footbarEnabled
+    ? '<div class="maint-item">' +
+      '<span class="dot ' +
+      fbDot +
+      '"></span>' +
+      '<span class="maint-text">Footbar: <strong class="' +
+      fbTextCls +
+      '">' +
+      fb.count +
+      '/' +
+      fb.limit +
+      '</strong> chiamate (7 gg)</span>' +
+      '</div>'
+    : '';
+
   return (
     '<footer class="maint-footer">' +
-    '<div class="maint-item">' +
-    '<span class="dot ' +
-    fbDot +
-    '"></span>' +
-    '<span class="maint-text">Footbar: <strong class="' +
-    fbTextCls +
-    '">' +
-    fb.count +
-    '/' +
-    fb.limit +
-    '</strong> chiamate (7 gg)</span>' +
-    '</div>' +
+    footbarItemHtml +
     '<div class="maint-item">' +
     '<span class="dot ' +
     gkDot +
@@ -2192,9 +2256,104 @@ function renderDashboardHtml_(payload, infoNotice) {
   const diary = payload.diary || { entries: [], totalCount: c.diarioExtra || 0, todayIso: formatLocalDate(new Date()) };
   const recentActivities = Array.isArray(payload.recentActivities) ? payload.recentActivities : [];
 
+  const soccerEnabled =
+    payload.modes && payload.modes.soccerEnabled !== undefined
+      ? Boolean(payload.modes.soccerEnabled)
+      : st && st.soccerEnabled !== undefined
+        ? Boolean(st.soccerEnabled)
+        : isSoccerEnabled_();
+  const footbarEnabled =
+    payload.modes && payload.modes.footbarEnabled !== undefined
+      ? Boolean(payload.modes.footbarEnabled)
+      : st && st.footbarEnabled !== undefined
+        ? Boolean(st.footbarEnabled)
+        : isFootbarEnabled_();
+  const modeOpts = { soccerEnabled: soccerEnabled, footbarEnabled: footbarEnabled };
+
   const updatedIt = formatItalianDateTime_(payload.lastSyncAt);
   const startDateIt = formatItalianDate_(payload.historyStartDate || st.syncStartDate);
   const indoorLabel = payload.indoorSoccerLabel || getIndoorSoccerLabel();
+
+  const actionsHtml = footbarEnabled
+    ? buildPostActionForm_(
+        postUrl,
+        'sync',
+        'all',
+        'Avvia Sync (Garmin + Footbar)',
+        'Sincronizzazione in corso...',
+        'btn-primary'
+      ) +
+      buildPostActionForm_(
+        postUrl,
+        'sync',
+        'garmin',
+        'Solo Garmin',
+        'Sincronizzazione Garmin in corso...',
+        'btn-garmin'
+      ) +
+      buildPostActionForm_(
+        postUrl,
+        'sync',
+        'footbar',
+        'Solo Footbar',
+        'Sincronizzazione Footbar in corso...',
+        'btn-footbar'
+      ) +
+      buildPostActionForm_(
+        postUrl,
+        'rebuild',
+        '',
+        'Rigenera Riepilogo & Doc AI',
+        'Rigenerazione in corso...',
+        'btn-rebuild'
+      )
+    : buildPostActionForm_(
+        postUrl,
+        'sync',
+        'garmin',
+        'Avvia Sync Garmin',
+        'Sincronizzazione Garmin in corso...',
+        'btn-primary'
+      ) +
+      buildPostActionForm_(
+        postUrl,
+        'rebuild',
+        '',
+        'Rigenera Riepilogo & Doc AI',
+        'Rigenerazione in corso...',
+        'btn-rebuild'
+      );
+
+  const archiveKpisHtml = soccerEnabled
+    ? '<div class="grid">' +
+      '<div class="kpi"><div class="v">' +
+      c.corsa +
+      '</div><div class="l">Corsa</div></div>' +
+      '<div class="kpi"><div class="v">' +
+      c.calcio +
+      '</div><div class="l">Calcio</div></div>' +
+      '<div class="kpi"><div class="v">' +
+      c.parzialiCorsa +
+      '</div><div class="l">Parziali</div></div>' +
+      '</div>'
+    : '<div class="grid-2">' +
+      '<div class="kpi"><div class="v">' +
+      c.corsa +
+      '</div><div class="l">Corsa</div></div>' +
+      '<div class="kpi"><div class="v">' +
+      c.parzialiCorsa +
+      '</div><div class="l">Parziali</div></div>' +
+      '</div>';
+
+  const footbarStatusRowHtml = footbarEnabled
+    ? '<tr><td>Footbar API v2</td><td>' +
+      (st.footbar.authorized
+        ? '<span class="pill-ok">Autorizzato</span>'
+        : st.footbar.clientConfigured
+          ? '<span class="pill-miss">Da autorizzare (OAuth)</span>'
+          : '<span class="pill-miss">Client mancante</span>') +
+      '</td></tr>'
+    : '';
 
   const countdownHtml =
     cd && cd.name && cd.targetDate
@@ -2261,52 +2420,12 @@ function renderDashboardHtml_(payload, infoNotice) {
     // SCHEDA 1: PANORAMICA (default)
     '<section id="tab-panoramica" class="tab-panel active" role="tabpanel">' +
     '<div class="dashboard-grid">' +
-    renderCurrentWeekCardHtml_(payload.week, indoorLabel) +
+    renderCurrentWeekCardHtml_(payload.week, indoorLabel, modeOpts) +
     '<div class="card card-actions"><h2>Avvia azione manuale</h2><div class="actions">' +
-    buildPostActionForm_(
-      postUrl,
-      'sync',
-      'all',
-      'Avvia Sync (Garmin + Footbar)',
-      'Sincronizzazione in corso...',
-      'btn-primary'
-    ) +
-    buildPostActionForm_(
-      postUrl,
-      'sync',
-      'garmin',
-      'Solo Garmin',
-      'Sincronizzazione Garmin in corso...',
-      'btn-garmin'
-    ) +
-    buildPostActionForm_(
-      postUrl,
-      'sync',
-      'footbar',
-      'Solo Footbar',
-      'Sincronizzazione Footbar in corso...',
-      'btn-footbar'
-    ) +
-    buildPostActionForm_(
-      postUrl,
-      'rebuild',
-      '',
-      'Rigenera Riepilogo & Doc AI',
-      'Rigenerazione in corso...',
-      'btn-rebuild'
-    ) +
+    actionsHtml +
     '</div></div>' +
-    '<div class="card card-archive"><h2>Archivio &amp; Link rapidi</h2><div class="grid">' +
-    '<div class="kpi"><div class="v">' +
-    c.corsa +
-    '</div><div class="l">Corsa</div></div>' +
-    '<div class="kpi"><div class="v">' +
-    c.calcio +
-    '</div><div class="l">Calcio</div></div>' +
-    '<div class="kpi"><div class="v">' +
-    c.parzialiCorsa +
-    '</div><div class="l">Parziali</div></div>' +
-    '</div>' +
+    '<div class="card card-archive"><h2>Archivio &amp; Link rapidi</h2>' +
+    archiveKpisHtml +
     '<div class="links-row">' +
     sheetLinkHtml +
     docLinkHtml +
@@ -2318,13 +2437,7 @@ function renderDashboardHtml_(payload, infoNotice) {
       ? '<span class="pill-ok">Pronto (API Key OK)</span>'
       : '<span class="pill-miss">API Key mancante</span>') +
     '</td></tr>' +
-    '<tr><td>Footbar API v2</td><td>' +
-    (st.footbar.authorized
-      ? '<span class="pill-ok">Autorizzato</span>'
-      : st.footbar.clientConfigured
-        ? '<span class="pill-miss">Da autorizzare (OAuth)</span>'
-        : '<span class="pill-miss">Client mancante</span>') +
-    '</td></tr>' +
+    footbarStatusRowHtml +
     '<tr><td>Doc AI &amp; Diario</td><td>' +
     (st.aiDocConfigured
       ? '<span class="pill-ok">Collegato</span> (<span id="diario-count-status" data-suffix="diario">' +
@@ -2371,7 +2484,7 @@ function renderDashboardHtml_(payload, infoNotice) {
     '</div>' +
     '</section>' +
     // FOOTER SPIE DI MANUTENZIONE (tutta larghezza)
-    renderMaintenanceFooterHtml_(payload.maintenance) +
+    renderMaintenanceFooterHtml_(payload.maintenance, modeOpts) +
     '</div>' +
     actionFormScript_() +
     dashboardInteractiveScript_(initState) +
@@ -2651,14 +2764,18 @@ function renderSyncResultHtml_(s, source) {
     '</div><div class="l">Corse Garmin (' +
     s.garmin.importedSplits +
     ' parziali)</div></div>' +
-    '<div class="kpi"><div class="v">' +
-    s.footbar.imported +
-    '</div><div class="l">Calcio Footbar (' +
-    s.footbar.detailApiCalls +
-    ' detail API)</div></div>' +
-    '<div class="kpi"><div class="v">' +
-    s.garmin.importedSoccer +
-    '</div><div class="l">Calcio Garmin</div></div>' +
+    (s.footbarEnabled !== false
+      ? '<div class="kpi"><div class="v">' +
+        s.footbar.imported +
+        '</div><div class="l">Calcio Footbar (' +
+        s.footbar.detailApiCalls +
+        ' detail API)</div></div>'
+      : '') +
+    (s.soccerEnabled !== false
+      ? '<div class="kpi"><div class="v">' +
+        s.garmin.importedSoccer +
+        '</div><div class="l">Calcio Garmin</div></div>'
+      : '') +
     '<div class="kpi"><div class="v">' +
     s.garmin.csvExported +
     '</div><div class="l">File CSV su Drive</div></div>' +

@@ -1,4 +1,4 @@
-# Training Sync Hub — Corsa & Calcio (Garmin + Footbar -> Google Drive & AI Mirror)
+# Training Sync Hub — Corsa & Calcio (Garmin + Footbar → Google Drive & AI Mirror)
 
 > Pipeline serverless in **Google Apps Script** per unificare allenamenti di **corsa** e **calcio** da **Garmin Connect Personal API** (`.fit` binari) e **Footbar API v2** in un archivio personale privato su Google Drive, pronto per analisi AI e gestibile da una Web App mobile-first.
 
@@ -110,12 +110,9 @@ Questo progetto risolve il problema in modo **100% serverless e privato (zero se
 
 ## Screenshot
 
-<!-- Aggiungi gli screenshot in docs/screenshots/ e decommenta le righe qui sotto -->
-<!--
 | Desktop (Panoramica) | Mobile (Ultime 5 / Feedback) |
 |---|---|
 | ![Dashboard Desktop](docs/screenshots/dashboard-desktop.png) | ![Dashboard Mobile](docs/screenshots/dashboard-mobile.png) |
--->
 
 ---
 
@@ -174,6 +171,11 @@ clasp push
   2. Aggiungi **`FOOTBAR_CLIENT_ID`** e **`FOOTBAR_CLIENT_SECRET`** nelle Script Properties.
   3. Esegui **`Sync Allenamenti -> Setup & Connessioni -> 4. Autorizza Footbar (OAuth 2.0)`** e completa il consenso nel browser.
 
+#### Uso solo con Garmin (senza Footbar / solo Corsa)
+
+- **Solo Garmin + Calcio (senza Footbar):** non serve alcuna configurazione aggiuntiva. Se `FOOTBAR_CLIENT_ID` non è impostato (oppure imposti `ENABLE_FOOTBAR = false`), Footbar si disattiva automaticamente: il sync lo salta senza errori, il menu dello Sheet nasconde le voci Footbar e la Web App si adatta mostrando il pulsante unico `Avvia Sync Garmin` e la sola distanza Garmin nella card settimanale del calcio.
+- **Solo Corsa (senza Calcio né Footbar):** aggiungi la Script Property `ENABLE_SOCCER = false`. Il sync importa solo le attività di corsa da Garmin, non crea la scheda `Calcio` (se assente), omette la sezione `## CALCIO` in `Storico_Allenamenti_AI` se vuota e nasconde i blocchi Calcio dalla dashboard Web App (adattando i contatori archivio a 2 colonne: `Corsa` e `Parziali`).
+
 ### 4. Tabella completa delle Script Properties
 
 #### Obbligatorie / Connessioni API
@@ -194,6 +196,8 @@ clasp push
 | Proprietà | Origine | Default | Descrizione |
 |---|---|---|---|
 | `SYNC_START_DATE` | Auto (`init`) | `YYYY-01-01` (anno corrente) | Data iniziale (`YYYY-MM-DD`) da cui importare le attività |
+| `ENABLE_SOCCER` | Manuale | `true` | Imposta `false` per usare il progetto solo per la corsa (disattiva calcio Garmin, Footbar, scheda `Calcio` se assente e relativi blocchi UI) |
+| `ENABLE_FOOTBAR` | Manuale | `true` *(se `FOOTBAR_CLIENT_ID` è presente)* | Imposta `false` per disattivare manualmente Footbar anche se `FOOTBAR_CLIENT_ID` è configurato |
 | `HISTORY_START_DATE` | Manuale | 1ª attività in archivio (o `SYNC_START_DATE`) | Data (`YYYY-MM-DD`) mostrata nell'header `"Storico dal ..."` |
 | `TARGET_RACE_NAME` | Manuale | `""` *(nascosto)* | Nome gara obiettivo per il box countdown nell'header (se vuoto, il box non viene mostrato) |
 | `TARGET_RACE_DATE` | Manuale | `""` *(nascosto)* | Data gara obiettivo (`YYYY-MM-DD`) usata insieme a `TARGET_RACE_NAME` |

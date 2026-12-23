@@ -155,6 +155,11 @@ function buildAiMirrorDocContent(payload) {
   const diarioDays = APP_CONFIG.DIARIO_EXTRA_DOC_DAYS || 60;
   const nowRef = payload.nowDate instanceof Date ? payload.nowDate : new Date();
   const cutoffDateStr = formatLocalDate(new Date(nowRef.getTime() - diarioDays * 86400 * 1000));
+  const soccerEnabled =
+    payload.soccerEnabled !== undefined ? Boolean(payload.soccerEnabled) : isSoccerEnabled_();
+  const footbarEnabled =
+    payload.footbarEnabled !== undefined ? Boolean(payload.footbarEnabled) : isFootbarEnabled_();
+  const includeCalcioSection = soccerEnabled || calcioRows.length > 0;
 
   // Calcola intervallo date globale (YYYY-MM-DD) e conteggi per fonte
   let minDate = '';
@@ -208,21 +213,30 @@ function buildAiMirrorDocContent(payload) {
 
   const dateRangeStr = minDate && maxDate ? minDate + ' -> ' + maxDate : 'nessun dato';
   const sections = [];
+  const hasFootbarContext = footbarEnabled || calcioFootbarN > 0;
+  const docTitle = hasFootbarContext
+    ? '# STORICO ALLENAMENTI AI (Garmin + Footbar)'
+    : '# STORICO ALLENAMENTI AI (Garmin)';
+  const calcioSummaryPart = includeCalcioSection
+    ? ' | ' +
+      calcioRows.length +
+      ' calcio (' +
+      calcioGarminN +
+      ' Garmin' +
+      (hasFootbarContext ? ', ' + calcioFootbarN + ' Footbar' : '') +
+      ')'
+    : '';
 
   sections.push(
     [
-      '# STORICO ALLENAMENTI AI (Garmin + Footbar)',
+      docTitle,
       'Ultimo aggiornamento: ' + (payload.updatedAt || formatLocalDateTime(new Date())),
       'Intervallo date: ' + dateRangeStr,
       'Sessioni totali: ' +
         corsaRows.length +
-        ' corse | ' +
-        calcioRows.length +
-        ' calcio (' +
-        calcioGarminN +
-        ' Garmin, ' +
-        calcioFootbarN +
-        ' Footbar) | ' +
+        ' corse' +
+        calcioSummaryPart +
+        ' | ' +
         filteredParziali.length +
         ' parziali mostrati (ultime ' +
         recentRunCount +
@@ -253,7 +267,9 @@ function buildAiMirrorDocContent(payload) {
 
   sections.push('## RIEPILOGO\n' + formatPipeTable_(APP_CONFIG.HEADERS.RIEPILOGO, riepilogoRows));
   sections.push('## CORSA\n' + formatPipeTable_(APP_CONFIG.HEADERS.CORSA, corsaRows));
-  sections.push('## CALCIO\n' + formatPipeTable_(APP_CONFIG.HEADERS.CALCIO, calcioRows));
+  if (includeCalcioSection) {
+    sections.push('## CALCIO\n' + formatPipeTable_(APP_CONFIG.HEADERS.CALCIO, calcioRows));
+  }
   sections.push(
     '## PARZIALI_CORSA (ultime ' +
       recentRunCount +
@@ -274,6 +290,7 @@ function buildAiMirrorDocContent(payload) {
       dateRange: dateRangeStr,
       corsaCount: corsaRows.length,
       calcioCount: calcioRows.length,
+      calcioIncluded: includeCalcioSection,
       parzialiIncluded: filteredParziali.length,
       splitsRunsIncluded: recentRunCount,
       diarioIncluded: filteredDiario.length,
@@ -319,7 +336,7 @@ function updateAiMirrorDoc(sheets, precomputedRiepilogoRows) {
             .getDisplayValues()
         : [];
     const calcioRows =
-      sheets.calcio.getLastRow() > 1
+      sheets.calcio && sheets.calcio.getLastRow() > 1
         ? sheets.calcio
             .getRange(2, 1, sheets.calcio.getLastRow() - 1, APP_CONFIG.HEADERS.CALCIO.length)
             .getDisplayValues()
@@ -345,7 +362,9 @@ function updateAiMirrorDoc(sheets, precomputedRiepilogoRows) {
       calcioRows: calcioRows,
       parzialiRows: parzialiRows,
       diarioExtraRows: diarioExtraRows,
-      maxSplitRuns: maxSplitRuns
+      maxSplitRuns: maxSplitRuns,
+      soccerEnabled: isSoccerEnabled_(),
+      footbarEnabled: isFootbarEnabled_()
     });
 
     const target = getOrCreateAiMirrorDoc_(ss);

@@ -15,6 +15,8 @@ const APP_CONFIG = {
   DEFAULT_INDOOR_SOCCER_LABEL: 'Indoor',
   DEFAULT_FOOTBAR_SCOPE: 'read',
   DEFAULT_FOOTBAR_USE_PKCE: false,
+  DEFAULT_ENABLE_SOCCER: true,
+  DEFAULT_ENABLE_FOOTBAR: true,
 
   MAX_EXECUTION_MS: 270000, // 4.5 minuti (margine sicuro rispetto al limite GAS di 6 min)
   OAUTH_STATE_TTL_MS: 15 * 60 * 1000, // 15 minuti
@@ -156,6 +158,8 @@ const PROP_KEYS = {
   GARMIN_BATCH_LIMIT: 'GARMIN_BATCH_LIMIT',
   FOOTBAR_BATCH_LIMIT: 'FOOTBAR_BATCH_LIMIT',
   CSV_SAMPLE_SECONDS: 'CSV_SAMPLE_SECONDS',
+  ENABLE_SOCCER: 'ENABLE_SOCCER',
+  ENABLE_FOOTBAR: 'ENABLE_FOOTBAR',
 
   // Garmin Connect Personal API (nessuna password, solo Personal API Key GCDC_...)
   GARMIN_PERSONAL_API_KEY: 'GARMIN_PERSONAL_API_KEY',
@@ -274,6 +278,27 @@ function getBoolProp(key, defaultValue) {
   if (raw === 'true' || raw === '1' || raw === 'yes' || raw === 'si') return true;
   if (raw === 'false' || raw === '0' || raw === 'no') return false;
   return defaultValue;
+}
+
+/**
+ * Restituisce true se il modulo Calcio e abilitato (Script Property opzionale `ENABLE_SOCCER`, default true).
+ * @return {boolean}
+ */
+function isSoccerEnabled_() {
+  return getBoolProp(PROP_KEYS.ENABLE_SOCCER, APP_CONFIG.DEFAULT_ENABLE_SOCCER);
+}
+
+/**
+ * Restituisce true solo se:
+ * 1) `isSoccerEnabled_()` e true,
+ * 2) `FOOTBAR_CLIENT_ID` e configurato,
+ * 3) la Script Property opzionale `ENABLE_FOOTBAR` non e esplicitamente 'false'.
+ * @return {boolean}
+ */
+function isFootbarEnabled_() {
+  if (!isSoccerEnabled_()) return false;
+  if (!getProp(PROP_KEYS.FOOTBAR_CLIENT_ID)) return false;
+  return getBoolProp(PROP_KEYS.ENABLE_FOOTBAR, APP_CONFIG.DEFAULT_ENABLE_FOOTBAR);
 }
 
 /**
@@ -641,12 +666,16 @@ function getSetupStatus() {
   })();
 
   const hasGarminKey = Boolean(getProp(PROP_KEYS.GARMIN_PERSONAL_API_KEY));
+  const soccerEnabled = isSoccerEnabled_();
+  const footbarEnabled = isFootbarEnabled_();
   const hasFootbarClient = Boolean(
     getProp(PROP_KEYS.FOOTBAR_CLIENT_ID) && getProp(PROP_KEYS.FOOTBAR_CLIENT_SECRET)
   );
   const hasFootbarAuth = Boolean(getProp(PROP_KEYS.FOOTBAR_REFRESH_TOKEN));
 
   return {
+    soccerEnabled: soccerEnabled,
+    footbarEnabled: footbarEnabled,
     spreadsheetIdConfigured: Boolean(getProp(PROP_KEYS.SPREADSHEET_ID)),
     driveCsvFolderConfigured: Boolean(getProp(PROP_KEYS.DRIVE_CSV_FOLDER_ID)),
     aiDocConfigured: Boolean(getProp(PROP_KEYS.AI_DOC_ID)),
@@ -692,6 +721,7 @@ function getSetupStatus() {
       soccerKeywords: getGarminSoccerKeywords()
     },
     footbar: {
+      enabled: footbarEnabled,
       clientConfigured: hasFootbarClient,
       authorized: hasFootbarAuth,
       scope: getProp(PROP_KEYS.FOOTBAR_SCOPE, APP_CONFIG.DEFAULT_FOOTBAR_SCOPE),

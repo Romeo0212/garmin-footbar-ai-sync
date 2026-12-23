@@ -146,8 +146,10 @@ function ensureSheetWithHeaders_(ss, sheetName, expectedHeaders) {
 }
 
 /**
- * Crea o verifica automaticamente le schede dati: Corsa, Parziali_Corsa, Calcio, Diario_Extra.
- * @return {{ss: GoogleAppsScript.Spreadsheet.Spreadsheet, corsa: GoogleAppsScript.Spreadsheet.Sheet, parziali: GoogleAppsScript.Spreadsheet.Sheet, calcio: GoogleAppsScript.Spreadsheet.Sheet, diarioExtra: GoogleAppsScript.Spreadsheet.Sheet}}
+ * Crea o verifica automaticamente le schede dati: Corsa, Parziali_Corsa, Diario_Extra
+ * e (se `isSoccerEnabled_()` e true) Calcio. Se `isSoccerEnabled_()` e false non crea
+ * la scheda Calcio qualora non esista gia.
+ * @return {{ss: GoogleAppsScript.Spreadsheet.Spreadsheet, corsa: GoogleAppsScript.Spreadsheet.Sheet, parziali: GoogleAppsScript.Spreadsheet.Sheet, calcio: GoogleAppsScript.Spreadsheet.Sheet|null, diarioExtra: GoogleAppsScript.Spreadsheet.Sheet}}
  */
 function ensureAllSheets() {
   const ss = getTargetSpreadsheet();
@@ -157,7 +159,9 @@ function ensureAllSheets() {
     APP_CONFIG.SHEETS.PARZIALI_CORSA,
     APP_CONFIG.HEADERS.PARZIALI_CORSA
   );
-  const calcio = ensureSheetWithHeaders_(ss, APP_CONFIG.SHEETS.CALCIO, APP_CONFIG.HEADERS.CALCIO);
+  const calcio = isSoccerEnabled_()
+    ? ensureSheetWithHeaders_(ss, APP_CONFIG.SHEETS.CALCIO, APP_CONFIG.HEADERS.CALCIO)
+    : ss.getSheetByName(APP_CONFIG.SHEETS.CALCIO) || null;
   const diarioExtra = ensureSheetWithHeaders_(
     ss,
     APP_CONFIG.SHEETS.DIARIO_EXTRA,
@@ -202,8 +206,8 @@ function getExistingActivitySnapshot(sheets) {
   }
 
   // 2) ID gia presenti in Calcio (Garmin e Footbar)
-  const calcioLastRow = sheets.calcio.getLastRow();
-  if (calcioLastRow > 1) {
+  const calcioLastRow = sheets.calcio ? sheets.calcio.getLastRow() : 0;
+  if (sheets.calcio && calcioLastRow > 1) {
     // Col 1 = ID_Attivita, Col 4 = Fonte
     const vals = sheets.calcio.getRange(2, 1, calcioLastRow - 1, 4).getValues();
     for (let j = 0; j < vals.length; j++) {
@@ -518,7 +522,7 @@ function getSheetRowCounts() {
   return {
     corsa: Math.max(0, sheets.corsa.getLastRow() - 1),
     parzialiCorsa: Math.max(0, sheets.parziali.getLastRow() - 1),
-    calcio: Math.max(0, sheets.calcio.getLastRow() - 1),
+    calcio: sheets.calcio ? Math.max(0, sheets.calcio.getLastRow() - 1) : 0,
     diarioExtra: sheets.diarioExtra ? Math.max(0, sheets.diarioExtra.getLastRow() - 1) : 0
   };
 }
@@ -944,7 +948,7 @@ function rebuildRiepilogoSheet(sheets) {
           .getValues()
       : [];
   const calcioData =
-    sheets.calcio.getLastRow() > 1
+    sheets.calcio && sheets.calcio.getLastRow() > 1
       ? sheets.calcio
           .getRange(2, 1, sheets.calcio.getLastRow() - 1, APP_CONFIG.HEADERS.CALCIO.length)
           .getValues()
@@ -1247,6 +1251,10 @@ function updateActivityTitleAndFeedback(sheets, payload) {
     headers = APP_CONFIG.HEADERS.CALCIO;
   } else {
     throw new Error('Scheda non valida: ' + sheetName);
+  }
+
+  if (!sheet) {
+    throw new Error('Scheda ' + sheetName + ' non disponibile.');
   }
 
   const lastRow = sheet.getLastRow();

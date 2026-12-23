@@ -29,8 +29,10 @@ function isNearExecutionTimeout_(startedAtMs) {
 function runManualSync(options) {
   const opts = options || {};
   const sourceFilter = String(opts.source || 'all').toLowerCase();
+  const soccerEnabled = isSoccerEnabled_();
+  const footbarEnabled = isFootbarEnabled_();
   const runGarmin = sourceFilter === 'all' || sourceFilter === 'garmin';
-  const runFootbar = sourceFilter === 'all' || sourceFilter === 'footbar';
+  const runFootbar = (sourceFilter === 'all' || sourceFilter === 'footbar') && footbarEnabled;
 
   const startedAt = Date.now();
   const lock = LockService.getScriptLock();
@@ -49,6 +51,8 @@ function runManualSync(options) {
     ok: true,
     locked: false,
     source: sourceFilter,
+    soccerEnabled: soccerEnabled,
+    footbarEnabled: footbarEnabled,
     startedAt: formatLocalDateTime(new Date(startedAt)),
     finishedAt: '',
     durationSec: 0,
@@ -147,7 +151,7 @@ function runManualSync(options) {
             }
 
             const cls = classifyGarminActivity(act);
-            if (cls.category === 'run' || cls.category === 'soccer') {
+            if (cls.category === 'run' || (soccerEnabled && cls.category === 'soccer')) {
               candidates.push({ activity: act, category: cls.category });
             } else {
               summary.garmin.skippedOtherSport++;
@@ -178,6 +182,11 @@ function runManualSync(options) {
                 : act
             );
             const category = finalCls.category !== 'other' ? finalCls.category : item.category;
+
+            if (category === 'soccer' && !soccerEnabled) {
+              summary.garmin.skippedOtherSport++;
+              continue;
+            }
 
             if (category === 'run') {
               const splitRows = buildGarminRunSplitRows(bundle);
@@ -245,6 +254,11 @@ function runManualSync(options) {
     // ========================================================================
     // FASE B: FOOTBAR API v2 (Calcio fisico - parsimonioso per piano Discovery)
     // ========================================================================
+    if (sourceFilter === 'footbar' && !footbarEnabled) {
+      summary.warnings.push(
+        'Footbar non attivo (ENABLE_SOCCER=false, ENABLE_FOOTBAR=false oppure FOOTBAR_CLIENT_ID non configurato): fase Footbar saltata.'
+      );
+    }
     if (runFootbar && !summary.timedOut) {
       const hasFootbarAuth = Boolean(
         getProp(PROP_KEYS.FOOTBAR_CLIENT_ID) &&
@@ -489,14 +503,16 @@ function formatSyncSummaryText(summary) {
   );
 
   if (summary.garmin.enabled) {
+    const soccerPart =
+      summary.soccerEnabled === false ? '' : ', +' + summary.garmin.importedSoccer + ' calcio Garmin';
     lines.push(
       'Garmin: +' +
         summary.garmin.importedRuns +
         ' corse (' +
         summary.garmin.importedSplits +
-        ' parziali), +' +
-        summary.garmin.importedSoccer +
-        ' calcio Garmin, ' +
+        ' parziali)' +
+        soccerPart +
+        ', ' +
         summary.garmin.csvExported +
         ' CSV | saltate: ' +
         summary.garmin.skippedAlreadyImported +
