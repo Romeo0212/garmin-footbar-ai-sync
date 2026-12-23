@@ -93,6 +93,9 @@ Questo progetto risolve il problema in modo **100% serverless e privato (zero se
 ├── .gitignore                 # Esclude .clasp.json, segreti, file .fit/.csv e log
 ├── LICENSE                    # Licenza MIT
 ├── README.md                  # Documentazione del progetto
+├── docs/
+│   ├── AI_COACH_PROMPT.md     # Template istruzioni per configurare il tuo AI Coach
+│   └── screenshots/           # Screenshot anonimizzati della Web App
 └── src/
     ├── appsscript.json        # Manifest Apps Script (V8, Europe/Rome, Web App MYSELF, OAuth scopes)
     ├── Config.gs              # Costanti, gestione Script Properties (senza chiavi vuote), helper crypto/PKCE
@@ -221,7 +224,7 @@ clasp push
 - **Sync da Smartphone / Browser:** salva nei segnalibri l'URL `/exec` della Web App. All'apertura carica la dashboard in sola lettura; premi il pulsante desiderato per avviare il sync o rigenerare gli output AI.
 - **Re-import pulito di un'attività modificata/ritagliata:** elimina la riga corrispondente in `Corsa` o `Calcio` e rilancia il sync manuale; parziali e file CSV vengono aggiornati automaticamente senza duplicati.
 - **Debug JSON senza sporcare i fogli dati:** dal menu **`Debug & Ispezione JSON`** (o via Web App con `?action=debug_garmin` / `?action=debug_footbar`, opzionale `&format=json`) puoi ispezionare classificazione, stato parsing `.fit` e payload grezzi.
-- **Analisi con qualsiasi AI:** il file `Storico_Allenamenti_AI` è pensato per essere letto da qualunque assistente AI collegato a Google Drive (es. Gemini, Claude o ChatGPT con connettore Drive) oppure copiato/esportato manualmente in qualsiasi altro LLM. La colonna `Note_AI` rimane separata da `Feedback_Utente` e viene preservata tra un sync e l'altro.
+- **Analisi con qualsiasi AI:** il file `Storico_Allenamenti_AI` è pensato per essere letto da qualunque assistente AI collegato a Google Drive (es. Gemini, Claude o ChatGPT con connettore Drive) oppure copiato/esportato manualmente in qualsiasi altro LLM. La colonna `Note_AI` rimane separata da `Feedback_Utente` e viene preservata tra un sync e l'altro. Per evitare errori tipici di lettura (doppi conteggi multi-sensore, troncamento dello Sheet, gestione pause e `Note_AI`), trovi un template di istruzioni pronto da personalizzare in [`docs/AI_COACH_PROMPT.md`](docs/AI_COACH_PROMPT.md).
 
 ---
 
